@@ -1,0 +1,22 @@
+;; 文字起こしエンジン（setsuna-engine）を入れる箱。まず全部を禁止し、動くのに要るものだけを許す。
+;; 読めるのはシステムの部品・エンジン・モデル、書けるのは CACHE（GPU の作り置き）だけ。通信・録音・クリップボードは使えない。
+;; パラメータ: ENGINE・MODEL・CACHE（どれもシンボリックリンクを解いた実パス）
+(version 1)
+(deny default)
+(allow process-exec (literal (param "ENGINE")))
+(allow file-read-metadata)
+(allow file-read-data
+  (literal "/")
+  (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom")
+  (subpath "/System") (subpath "/usr/lib") (subpath "/usr/share") (subpath "/Library/GPUBundles")
+  (subpath "/private/var/db/dyld") (subpath "/private/var/db/timezone")
+  (literal (param "ENGINE")) (literal (param "MODEL")))
+(allow file-map-executable (subpath "/System") (subpath "/usr/lib") (subpath "/Library/GPUBundles") (literal (param "ENGINE")) (subpath (param "CACHE")))
+(allow file-read* file-write* (subpath (param "CACHE")))
+(allow file-write-data (literal "/dev/null"))
+(allow sysctl-read)
+(allow iokit-open (iokit-user-client-class "AGXDeviceUserClient" "IOSurfaceRootUserClient")) ; GPU だけ
+(allow iokit-get-properties)
+(allow mach-lookup (xpc-service-name "com.apple.MTLCompilerService"))
+(allow mach-lookup (global-name "com.apple.bsd.dirhelper"))
+(allow file-issue-extension (require-all (extension-class "com.apple.app-sandbox.read-write") (subpath (param "CACHE"))))

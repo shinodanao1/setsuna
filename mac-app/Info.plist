@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>local.setsuna</string>
+  <key>CFBundleName</key><string>Setsuna</string>
+  <key>CFBundleExecutable</key><string>Setsuna</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>1.0</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>LSMinimumSystemVersion</key><string>26.0</string>
+  <key>LSUIElement</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>F5 を押して話した声を文字にするために、録音している間だけマイクを使います。</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>録音した声をこの Mac の中で文字にするために、音声認識を使います。</string>
+</dict></plist>
