@@ -25,6 +25,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, AVAudioRecorde
     private let history = History(folder: URL(fileURLWithPath: supportPath + "/history", isDirectory: true))
     private let historyQueue = DispatchQueue(label: "local.setsuna.history") // 記録の読み書きは、順に1つずつ
     private var lastRecord: (name: String, wrong: Bool)? // 直近の回の記録。残さなかった回は nil
+    private var historyGeneration = 0 // 記録を消したあとに遅れて終わる保存が、lastRecord を戻さないように
     private var turn = 0              // 何回目の録音か
     private var secureSeen = false    // この回に、パスワードの入力中を見たか
     private var liveWords = ""        // この回の、途中の文字の最後
@@ -120,6 +121,12 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, AVAudioRecorde
         stopKeys.values.joined().forEach { UnregisterEventHotKey($0) }
         updateFailed(.quit)
         clipboard.restoreNow() // 戻す前に終わると、コピーしてあった物が失われる
+        live?.stop()
+        live = nil
+        transcription?.cancel()
+        transcription = nil
+        opening?.cancel()
+        opening = nil
         recorder?.stop()
         engine?.stop()
         warmup?.stop()
@@ -380,8 +387,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, AVAudioRecorde
             recorder = new
             setState(.recording)
             startLiveText(new.url)
-            opening = Task.detached { [opening] in
-                let engine = await opening?.value
+            let pending = opening
+            opening = Task {
+                let engine = await pending?.value
+                guard !Task.isCancelled, turn == number else { return engine }
                 engine?.follow(new.url)
                 return engine
             }
@@ -486,6 +495,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, AVAudioRecorde
     @objc private func retryFailed() {
         expireFailed()
         guard state == .idle, let url = failed.url else { return }
+        hud.clearWords()
         turn += 1
         let number = turn
         lastRecord = nil
@@ -558,13 +568,13 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, AVAudioRecorde
 
     /// 声と文を裏で残してから、録音の一時ファイルを消す。失敗しても、貼り付けには響かない。
     private func remember(_ entry: History.Entry, audio: URL) {
-        let history = history, number = turn
+        let history = history, number = turn, generation = historyGeneration
         historyQueue.async {
             defer { try? FileManager.default.removeItem(at: audio) }
             do {
                 let name = try history.save(entry, audio: audio)
                 Task { @MainActor in
-                    if self.turn == number { self.lastRecord = (name, false) }
+                    if self.turn == number, self.historyGeneration == generation { self.lastRecord = (name, false) }
                 }
             } catch {
                 timing.error("記録を残せませんでした")
@@ -755,8 +765,12 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, AVAudioRecorde
             // 結果も取り直す（調べたあとに差し替わっていれば、確かめていない物として聞く）
             RunLoop.main.perform {
                 MainActor.assumeIsolated {
-                    guard choice == self.modelChoice else { return }
-                    self.useModel(name, checked: self.modelCheck(name).known == true, choice: choice)
+                    guard choice == self.modelChoice, self.state == .idle else { return }
+                    guard let known = self.modelCheck(name).known else {
+                        self.signal("モデルを確かめられません", detail: name, sound: "Basso")
+                        return
+                    }
+                    self.useModel(name, checked: known, choice: choice)
                 }
             }
         }
@@ -770,6 +784,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, AVAudioRecorde
 
     /// 待機中に切り替える。確かめていないモデルは、本人に聞いてから。Task の中から呼ばない（窓を開くため）。
     private func useModel(_ name: String, checked: Bool, choice: Int) {
+        guard state == .idle else { return }
         if !checked, !confirm("確かめていないモデルです", button: "使う", detail: """
             \(name) は、中身を確かめた表にありません。
             出どころが分かるファイルだけを使ってください。文字にできないことや、結果がおかしいことがあります。
@@ -918,6 +933,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, AVAudioRecorde
     @objc private func clearHistory() {
         guard confirm("記録を全部消しますか？", button: "全部消す", detail: "残してある声と文を消します。元に戻せません。")
         else { return }
+        historyGeneration += 1
         let history = history
         historyQueue.sync { history.clear() }
         lastRecord = nil

@@ -79,10 +79,18 @@ func spawnWithoutPermissions(_ arguments: [String], input: Int32, output: Int32)
     defer { posix_spawnattr_destroy(&attributes) }
     guard posix_spawn_file_actions_init(&files) == 0 else { return nil }
     defer { posix_spawn_file_actions_destroy(&files) }
+    var outFD = output
+    var savedOut: Int32 = -1
+    if outFD == 0 {
+        savedOut = fcntl(outFD, F_DUPFD_CLOEXEC, 3)
+        guard savedOut >= 0 else { return nil }
+        outFD = savedOut
+    }
+    defer { if savedOut >= 0 { close(savedOut) } }
     guard unsafeBitCast(symbol, to: Disclaim.self)(&attributes, 1) == 0,
           posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT)) == 0, // 下の3つ以外は渡さない
           posix_spawn_file_actions_adddup2(&files, input, 0) == 0,
-          posix_spawn_file_actions_adddup2(&files, output, 1) == 0,
+          posix_spawn_file_actions_adddup2(&files, outFD, 1) == 0,
           posix_spawn_file_actions_addopen(&files, 2, "/dev/null", O_WRONLY, 0) == 0 else { return nil }
     var argv = arguments.map { strdup($0) } + [nil]
     var environment = [strdup("HOME=" + NSHomeDirectory()), nil]
@@ -108,10 +116,11 @@ final class Engine: @unchecked Sendable { // status と following は lock の�
     /// エンジン・モデル・箱のどれかが無いか、アプリの中身が書き換えられていれば nil。
     init?(words: [String], warmup: Bool = false) {
         let chosen = modelsPath + "/" + modelName // 途中でメニューが変わっても、この回は同じモデル
-        guard FileManager.default.fileExists(atPath: chosen), let contents = verifiedContents() else { return nil }
+        guard isRegularFile(chosen), let contents = verifiedContents() else { return nil }
         // GPU の作り置きを置く場所。箱の中で書けるのはここだけなので、起動前に作っておく
         var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
-        guard confstr(_CS_DARWIN_USER_CACHE_DIR, &buffer, buffer.count) > 0 else { return nil }
+        let len = confstr(_CS_DARWIN_USER_CACHE_DIR, &buffer, buffer.count)
+        guard len > 0, len <= buffer.count else { return nil }
         let cache = realPath(String(cString: buffer)) + "/local.setsuna.engine"
         try? FileManager.default.createDirectory(atPath: cache, withIntermediateDirectories: true,
                                                  attributes: [.posixPermissions: 0o700])
@@ -142,8 +151,10 @@ final class Engine: @unchecked Sendable { // status と following は lock の�
     func follow(_ url: URL) {
         let task = Task.detached(priority: .userInitiated) { [self] in
             _ = try? await followRecording(url) { bytes in
-                let samples = bytes.withUnsafeBytes { raw in // AVAudioFile と同じ値になる
-                    raw.bindMemory(to: Int16.self).map { Float(Int16(littleEndian: $0)) / 32768 }
+                let samples: [Float] = bytes.withUnsafeBytes { raw in // AVAudioFile と同じ値になる
+                    (0 ..< raw.count / 2).map { i in
+                        Float(Int16(littleEndian: raw.loadUnaligned(fromByteOffset: i * 2, as: Int16.self))) / 32768
+                    }
                 }
                 writing.async { [self] in
                     if !closed { write(samples.withUnsafeBytes { Data($0) }) }
@@ -209,7 +220,15 @@ func transcribeBuiltin(_ url: URL, seconds: Double) async -> String? {
                 limit.cancel() // 時間切れを待つ Task を残さない
                 continuation.resume(returning: text)
             }
-            let work = Task { finish(await recognize(url) { analyzer = $0 }) }
+            let work = Task {
+                finish(await recognize(url) { new in
+                    if done || Task.isCancelled {
+                        Task { await new.cancelAndFinishNow() }
+                    } else {
+                        analyzer = new
+                    }
+                })
+            }
             Task {
                 await limit.value
                 if done { return }
@@ -269,7 +288,7 @@ func transcribe(_ url: URL, engine: Engine?, words: [String], fixer: Fixer, drop
     var doubtful: Outcome?
     var rest: Outcome? // エンジンの文から、日本語でも英語でもない文字を取り除いた残り
     var noVoice = false // エンジンの結果からは、声が無かったと思えるか
-    var broken = engine != nil // エンジンが途中で失敗したか
+    var broken = engine != nil && audio.pcm != nil // エンジンが途中で失敗したか
     if let engine, let pcm = audio.pcm, let result = await engine.transcribe(pcm, seconds: audio.seconds) {
         broken = false
         let kept = withoutForeign(result.text)
@@ -300,7 +319,7 @@ func transcribe(_ url: URL, engine: Engine?, words: [String], fixer: Fixer, drop
     // Mac 標準は、雑音も「Hi」も「はい。」と聞く。エンジンも声を聞いていないときだけ、雑音とみなす
     // 「は。」のような1文字だけの文は、エンジンが失敗した回でも捨てる（話した言葉としては役に立たない）
     if engine != nil, isLoneKana(builtin) { return noVoice ? .silent : doubtful ?? rest ?? nothing }
-    if noVoice, builtin.trimmingCharacters(in: .punctuationCharacters) == "はい" { return .silent }
+    if noVoice, builtin.trimmingCharacters(in: .punctuationCharacters.union(.whitespacesAndNewlines)) == "はい" { return .silent }
     // 「はい」を「Hi!」、「ううん」を「Vercel」のように、エンジンが短い返事を外国語で書いたときは、Mac 標準のほうを使う
     if case .text(_, let heard, _, _)? = doubtful, prefersBuiltin(builtin, over: heard, words: words) {
         return .text(t, raw: raw(builtin), engine: "builtin")

@@ -3,7 +3,9 @@
 // 話している間は、途中の文字も波の横に流す（メニューで切れる）。それ以外に言葉を出すのは、本人が何かする必要があるときだけ。メニューバーの印は切り欠きに隠れることがあるので、これは要る。
 // クリックは素通しで、入力中のアプリから操作を奪わない。許可は要らない。
 import AppKit
+import Combine
 import SwiftUI
+import OSLog
 
 enum HUDContent: Equatable {
     case starting, recording, working, done
@@ -16,7 +18,27 @@ final class HUD {
     private var hiding: DispatchWorkItem?
     /// 窓の大きさは変えない（中の札だけが動く）。変えるたびに描き直しが入って、動きが引っかかるため。
     private static let size = NSSize(width: 680, height: 110)
-    private lazy var panel: NSPanel = {
+    private var panel: NSPanel?
+    private var checkDisplay = false
+    private var screenChanges: AnyCancellable?
+
+    init() {
+        let workspace = NSWorkspace.shared.notificationCenter
+        screenChanges = NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
+            .merge(with: workspace.publisher(for: NSWorkspace.didWakeNotification),
+                   workspace.publisher(for: NSWorkspace.screensDidWakeNotification))
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.resetPanel() }
+    }
+
+    /// 復帰・画面変更のときは表示内容と消す時刻を保ち、窓だけを作り直す。待機中なら次に出すまで作らない。
+    private func resetPanel() {
+        panel?.orderOut(nil)
+        panel = nil
+        if model.content != nil { follow(bringToFront: true) }
+    }
+
+    private func makePanel() -> NSPanel {
         let panel = NSPanel(contentRect: NSRect(origin: .zero, size: Self.size), styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: true)
         panel.contentView = NSHostingView(rootView: HUDView(model: model))
@@ -28,27 +50,33 @@ final class HUD {
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         return panel
-    }()
+    }
 
     /// seconds を渡すと、その時間で消える。
     func show(_ content: HUDContent, seconds: Double? = nil) {
         hiding?.cancel()
         hiding = nil
-        if content == .starting { model.level = 0; model.clearWords() }
+        if content == .starting {
+            // 前回の透明なビューや描画状態を次の録音に持ち越さない。
+            panel?.orderOut(nil)
+            panel = nil
+            model.resetLevel()
+            model.clearWords()
+        }
+        checkDisplay = content == .recording
         if content == .starting || content == .working { model.note = ""; model.silent = false; model.left = nil }
-        follow()
-        panel.orderFrontRegardless()
         model.content = content
+        follow(bringToFront: true)
         if let seconds { hide(after: seconds) }
     }
 
-    /// 札を縮めて消し、動きが終わってから窓を下げる。
+    /// 表示時間が終わったら窓ごと片付ける。
     private func hide(after seconds: Double) {
         let work = DispatchWorkItem { [weak self] in
-            self?.model.content = nil // 見えない間は波を動かさない
-            let close = DispatchWorkItem { self?.panel.orderOut(nil) }
-            self?.hiding = close
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: close)
+            self?.panel?.orderOut(nil)
+            self?.panel = nil
+            self?.model.content = nil
+            self?.model.clearWords()
         }
         hiding = work
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
@@ -67,10 +95,23 @@ final class HUD {
     func clearWords() { model.clearWords() }
 
     /// いま入力している画面へ動かす。
-    func follow() {
-        guard let area = Self.typingScreen()?.visibleFrame else { return }
+    func follow(bringToFront: Bool = false) {
+        guard model.content != nil, let area = Self.typingScreen()?.visibleFrame else { return }
+        if panel == nil { panel = makePanel() }
+        guard let panel else { return }
         let origin = NSPoint(x: (area.midX - Self.size.width / 2).rounded(), y: area.minY)
         if panel.frame.origin != origin { panel.setFrameOrigin(origin) }
+        // 録音中は約0.5秒ごとに呼ばれる。窓が消えていたら表示を戻す。
+        let visible = panel.isVisible && panel.occlusionState.contains(.visible)
+        if !bringToFront && checkDisplay {
+            checkDisplay = false
+            let main = panel.screen == NSScreen.screens.first
+            let active = panel.isOnActiveSpace
+            timing.info("HUD visible=\(visible) primary=\(main) activeSpace=\(active)")
+        }
+        if bringToFront || !visible {
+            panel.orderFrontRegardless()
+        }
     }
 
     /// 前にあるアプリの、いちばん手前の窓がある画面。見るのは窓の位置だけ（題名や中身は読まない）。
@@ -110,6 +151,12 @@ final class HUDModel: ObservableObject {
         typed = ""
     }
 
+    func resetLevel() {
+        level = 0
+        shown = 0
+        last = 0
+    }
+
     /// 見せている文字を、届いた文字へ少しずつ近づける。聞き直しで変わった所は、そこから打ち直す。
     func typeWords() {
         guard typed != words else { return }
@@ -134,11 +181,10 @@ struct HUDView: View {
         ZStack(alignment: .bottom) {
             Color.clear
             if let content = model.content {
-                card(content).transition(.scale(scale: 0.5, anchor: .bottom).combined(with: .opacity))
+                card(content).transition(.identity)
             }
         }
         .padding(.bottom, 22)
-        .animation(.spring(response: 0.26, dampingFraction: 0.78), value: model.content)
         .animation(.spring(response: 0.3, dampingFraction: 0.85), value: model.typed.isEmpty)
     }
 
@@ -217,7 +263,7 @@ struct Wave: View {
     }
 
     var body: some View {
-        TimelineView(.animation) { time in
+        TimelineView(.animation(paused: content == .starting)) { time in
             Canvas { context, size in
                 let t = time.date.timeIntervalSinceReferenceDate
                 let level = model.smoothLevel(at: t)

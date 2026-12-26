@@ -63,7 +63,9 @@ static void run(struct transcribe_session * session, const struct transcribe_run
     if (loudest(pcm, n, STEP) < SILENCE) return;
     transcribe_status st = transcribe_run(session, pcm, (int) n, params);
     if (st == TRANSCRIBE_OK) {
-        char * text = strdup(transcribe_full_text(session));
+        const char * full = transcribe_full_text(session);
+        if (full == NULL) _Exit(1);
+        char * text = strdup(full);
         if (text == NULL || n_parts == MAX_PARTS) _Exit(1);
         parts[n_parts++] = (struct part) { text, loudest(pcm, n, RATE / 2) };
     } else if (st != TRANSCRIBE_ERR_OUTPUT_REPETITION) {
@@ -87,7 +89,7 @@ int main(int argc, char ** argv) {
     transcribe_status st = transcribe_open(argv[1], NULL, NULL, &session);
     if (st != TRANSCRIBE_OK) { fprintf(stderr, "open: %s\n", transcribe_status_string(st)); _Exit(1); }
 
-    float * pcm = malloc((size_t) MAX_SAMPLES * sizeof(float));
+    float * pcm = malloc((size_t) (warmup ? 2 * RATE : MAX_SAMPLES) * sizeof(float));
     if (pcm == NULL) _Exit(1);
     struct transcribe_run_params params;
     transcribe_run_params_init(&params);
@@ -141,7 +143,7 @@ int main(int argc, char ** argv) {
         fputs(parts[i].text, stdout);
     }
     putchar('\n');
-    fflush(stdout);
+    if (fflush(stdout) != 0) _Exit(1);
     // 3 は飛ばした所があるとき（全部飛ばして文が空のときも。雑音だけの録音がこうなる）。1 は動かなかったときだけ
     _Exit(skipped ? 3 : 0); // 片づけは OS に任せる（終わりを速くする）
 }

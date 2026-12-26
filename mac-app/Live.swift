@@ -15,12 +15,13 @@ final class LiveText: Sendable {
 
     private static func run(_ url: URL, _ update: @escaping @MainActor (String) -> Void) async throws {
         // 日本語の認識データが入っていなければ何もしない（ダウンロードしない）
-        guard await japaneseInstalled(),
+        guard await japaneseInstalled(), !Task.isCancelled,
               let recorded = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true)
         else { return }
         let transcriber = SpeechTranscriber(locale: Locale(identifier: "ja_JP"), transcriptionOptions: [],
                                             reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
-        guard await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber], considering: recorded) == recorded
+        guard await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber], considering: recorded) == recorded,
+              !Task.isCancelled
         else { return }
         let analyzer = SpeechAnalyzer(modules: [transcriber])
         let (input, feed) = AsyncStream<AnalyzerInput>.makeStream()
@@ -35,12 +36,14 @@ final class LiveText: Sendable {
         }
         do {
             try await analyzer.start(inputSequence: input)
-            try await followRecording(url) { bytes in
-                guard let buffer = AVAudioPCMBuffer(pcmFormat: recorded, frameCapacity: AVAudioFrameCount(bytes.count / 2)),
-                      let samples = buffer.int16ChannelData else { return }
-                buffer.frameLength = buffer.frameCapacity
-                _ = bytes.withUnsafeBytes { memcpy(samples[0], $0.baseAddress!, bytes.count) }
-                feed.yield(AnalyzerInput(buffer: buffer))
+            if !Task.isCancelled {
+                try await followRecording(url) { bytes in
+                    guard let buffer = AVAudioPCMBuffer(pcmFormat: recorded, frameCapacity: AVAudioFrameCount(bytes.count / 2)),
+                          let samples = buffer.int16ChannelData else { return }
+                    buffer.frameLength = buffer.frameCapacity
+                    _ = bytes.withUnsafeBytes { memcpy(samples[0], $0.baseAddress!, bytes.count) }
+                    feed.yield(AnalyzerInput(buffer: buffer))
+                }
             }
         } catch {} // 止められたとき（話し終わり）も、ここへ来る
         showing.cancel()

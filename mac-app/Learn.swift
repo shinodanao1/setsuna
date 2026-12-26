@@ -67,7 +67,7 @@ func candidates(from before: String, to after: String) -> [Candidate] {
               // 数字だけの聞こえ方は、金額や日付まで変えてしまう
               pair.heard.range(of: "^[0-9０-９.,\\-_\\s]+$", options: .regularExpression) == nil,
               !onlyJoints(pair.heard, pair.written),
-              !result.contains(where: { $0.heard == pair.heard }) else { return }
+              !result.contains(where: { fixKey($0.heard) == fixKey(pair.heard) }) else { return }
         result.append(pair)
     }
     var i = 0, j = 0
@@ -106,6 +106,7 @@ func fixLines(_ chosen: [Candidate], fixes: [String: String]) -> [String] {
 
 /// words.txt の末尾に直し方を足す。今の中身は書き直さない。読めない・書けないときは、何も変えず false。
 func addFixes(_ chosen: [Candidate], toFile path: String) -> Bool {
+    guard !chosen.isEmpty else { return true }
     let url = URL(fileURLWithPath: path)
     do {
         // 何も無いときだけ、最初の中身で作る（読めないファイルや切れたリンクは、置き換えない）

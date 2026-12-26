@@ -31,7 +31,7 @@ func parseWords(_ text: String) -> (words: [String], fixes: [String: String], ig
 }
 
 /// 空白と大文字・小文字の違いを無くした形（「クロード コード」と「クロードコード」を同じに扱う）。
-func fixKey(_ s: String) -> String { s.filter { !$0.isWhitespace }.lowercased() }
+func fixKey(_ s: String) -> String { s.precomposedStringWithCanonicalMapping.filter { !$0.isWhitespace }.lowercased() }
 
 /// カタカナか英数字なら、その文字の集まり。この続きの途中には、直し方を当てない。
 func runClass(_ c: Character) -> String? {
@@ -50,7 +50,7 @@ struct Fixer: Sendable {
         self.fixes = fixes
         let patterns = fixes.keys.sorted { ($0.count, $0) > ($1.count, $1) }.map { heard in
             (runClass(heard.first!).map { "(?<!\($0))" + ($0 == runClass("a") ? "(?<!\($0)[._-])" : "") } ?? "")
-                + heard.map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "\\s?")
+                + heard.map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "\\s*")
                 + (runClass(heard.last!).map { "(?!\($0))" + ($0 == runClass("a") ? "(?![._-]\($0))" : "") } ?? "")
         }
         regex = fixes.isEmpty ? nil : try? NSRegularExpression(pattern: patterns.joined(separator: "|"), options: .caseInsensitive)
@@ -59,9 +59,10 @@ struct Fixer: Sendable {
     /// 日本語の単語の間の空白も詰める。直した先に書いてある空白（「= Claude Code」など）は残す。
     func apply(to text: String) -> String {
         guard let regex else { return withoutGaps(text) }
-        var result = text
-        for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
-            guard let range = Range(match.range, in: text), let written = fixes[fixKey(String(text[range]))],
+        let normalized = text.precomposedStringWithCanonicalMapping
+        var result = normalized
+        for match in regex.matches(in: normalized, range: NSRange(normalized.startIndex..., in: normalized)).reversed() {
+            guard let range = Range(match.range, in: normalized), let written = fixes[fixKey(String(normalized[range]))],
                   let target = Range(match.range, in: result) else { continue }
             result.replaceSubrange(target, with: written.replacingOccurrences(of: " ", with: keptSpace))
         }
