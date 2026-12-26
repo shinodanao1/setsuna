@@ -52,6 +52,27 @@ final class LiveText: Sendable {
     }
 }
 
+/// RIFF/WAVE のチャンクをたどり、"data" チャンクの音データ開始位置を返す。不正なら nil。
+func wavDataOffset(in data: Data) -> UInt64? {
+    data.withUnsafeBytes { raw in
+        guard raw.count >= 12,
+              raw[0] == 0x52, raw[1] == 0x49, raw[2] == 0x46, raw[3] == 0x46, // "RIFF"
+              raw[8] == 0x57, raw[9] == 0x41, raw[10] == 0x56, raw[11] == 0x45 // "WAVE"
+        else { return nil }
+        var pos = 12
+        while pos + 8 <= raw.count {
+            if raw[pos] == 0x64 && raw[pos + 1] == 0x61 && raw[pos + 2] == 0x74 && raw[pos + 3] == 0x61 { // "data"
+                return UInt64(pos + 8)
+            }
+            let size = UInt64(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: pos + 4, as: UInt32.self)))
+            let next = UInt64(pos) + 8 + size + (size & 1)
+            guard next <= UInt64(raw.count) else { return nil }
+            pos = Int(next)
+        }
+        return nil
+    }
+}
+
 /// 録音中の WAV（16kHz・1ch・16bit）の、音の部分だけを読み続ける。止められるまで戻らない。
 /// send には、偶数バイト（16bit の整数の並び）を渡す。
 func followRecording(_ url: URL, send: (Data) -> Void) async throws {
@@ -59,10 +80,10 @@ func followRecording(_ url: URL, send: (Data) -> Void) async throws {
     defer { try? file.close() }
     var offset: UInt64?
     while true {
-        if offset == nil { // 音の始まりは、見出しの "data" と大きさ（4バイト）の後ろ
+        if offset == nil { // 音の始まりは、RIFF/WAVE チャンクをたどった "data" の後ろ
             try file.seek(toOffset: 0)
             let head = try file.read(upToCount: 8192) ?? Data()
-            if let mark = head.range(of: Data("data".utf8)), mark.upperBound + 4 <= head.count { offset = UInt64(mark.upperBound + 4) }
+            offset = wavDataOffset(in: head)
         }
         if let start = offset {
             try file.seek(toOffset: start)

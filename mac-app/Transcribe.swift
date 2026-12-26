@@ -28,7 +28,8 @@ func readAudio(_ url: URL) -> (silent: Bool, seconds: Double, pcm: Data?)? {
     if seconds < minSeconds { return (true, seconds, nil) }
     guard let buffer = AVAudioPCMBuffer(pcmFormat: format, // 0.1 秒ずつ
                                         frameCapacity: AVAudioFrameCount(format.sampleRate / 10)) else { return nil }
-    var pcm = format.sampleRate == 16000 && format.channelCount == 1 ? Data() : nil
+    let maxPCMBytes = Int(maxSeconds + 60) * 16000 * MemoryLayout<Float>.size // 異常に巨大なファイルでのメモリ爆発を防ぐ（約 6 分上限）
+    var pcm = format.sampleRate == 16000 && format.channelCount == 1 && seconds <= maxSeconds + 60 ? Data() : nil
     var loud = 0
     while file.framePosition < file.length {
         guard (try? file.read(into: buffer)) != nil, buffer.frameLength > 0,
@@ -39,7 +40,13 @@ func readAudio(_ url: URL) -> (silent: Bool, seconds: Double, pcm: Data?)? {
         let n = Int(buffer.frameLength)
         let power = (0..<n).reduce(Float(0)) { $0 + samples[$1] * samples[$1] } / Float(n)
         if power.squareRoot() >= silenceRMS { loud += 1 }
-        pcm?.append(UnsafeBufferPointer(start: samples, count: n))
+        if pcm != nil {
+            if (pcm?.count ?? 0) + n * MemoryLayout<Float>.size > maxPCMBytes {
+                pcm = nil
+            } else {
+                pcm?.append(UnsafeBufferPointer(start: samples, count: n))
+            }
+        }
     }
     let silent = loud < minLoudSteps
     return (silent, seconds, silent ? nil : pcm)

@@ -21,6 +21,7 @@ final class HUD {
     private var panel: NSPanel?
     private var checkDisplay = false
     private var screenChanges: AnyCancellable?
+    private var retriedScreen = false
 
     init() {
         let workspace = NSWorkspace.shared.notificationCenter
@@ -35,6 +36,7 @@ final class HUD {
     private func resetPanel() {
         panel?.orderOut(nil)
         panel = nil
+        retriedScreen = false
         if model.content != nil { follow(bringToFront: true) }
     }
 
@@ -64,6 +66,7 @@ final class HUD {
             model.clearWords()
         }
         checkDisplay = content == .recording
+        retriedScreen = false
         if content == .starting || content == .working { model.note = ""; model.silent = false; model.left = nil }
         model.content = content
         follow(bringToFront: true)
@@ -75,6 +78,7 @@ final class HUD {
         let work = DispatchWorkItem { [weak self] in
             self?.panel?.orderOut(nil)
             self?.panel = nil
+            self?.retriedScreen = false
             self?.model.content = nil
             self?.model.clearWords()
         }
@@ -96,7 +100,17 @@ final class HUD {
 
     /// いま入力している画面へ動かす。
     func follow(bringToFront: Bool = false) {
-        guard model.content != nil, let area = Self.typingScreen()?.visibleFrame else { return }
+        guard model.content != nil else { return }
+        guard let area = Self.typingScreen()?.visibleFrame else {
+            if !retriedScreen {
+                retriedScreen = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                    self?.follow(bringToFront: true)
+                }
+            }
+            return
+        }
+        retriedScreen = false
         if panel == nil { panel = makePanel() }
         guard let panel else { return }
         let origin = NSPoint(x: (area.midX - Self.size.width / 2).rounded(), y: area.minY)

@@ -11,7 +11,7 @@ ENGINE_COMMIT="fcdf11ce393741db1bf7a84c9d3b6d74c6684866" # v0.6.0
 CMAKE_REQ="cmake==4.5.1 --hash=sha256:0186dbbe478778bf84be5285ae3ed7efdf16cd7956aa10b150b52d3d3846c853"
 TARGET="$(uname -m)-apple-macos26.0"
 CACHE="$HOME/Library/Caches/local.setsuna.build"
-ENTRY="$CACHE/$ENGINE_COMMIT-$(cat "$SRC/engine.c" "$SRC/engine-Info.plist" "$SRC/build.sh" | shasum -a 256 | cut -c1-16)"
+ENTRY="$CACHE/$ENGINE_COMMIT-$TARGET-$(cat "$SRC/engine.c" "$SRC/engine-Info.plist" "$SRC/build.sh" | shasum -a 256 | cut -c1-16)"
 
 WORK=""
 trap '[ -z "$WORK" ] || rm -rf "$WORK"' EXIT

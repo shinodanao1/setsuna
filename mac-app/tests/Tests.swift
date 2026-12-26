@@ -241,6 +241,8 @@ func testHistory() throws {
     history.prune(now: now)
     check(names().contains(old + ".json") || names().contains(old + ".flac"), false)
     check(names().contains(recent + ".json") && names().contains(name + ".json"), true)
+    let epoch = try history.save(entry(Date(timeIntervalSince1970: 0)), audio: wave)
+    check(epoch.hasPrefix("19700101-000000-"), true)
     history.clear()
     check(names(), others.sorted())
 
