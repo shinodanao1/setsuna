@@ -16,6 +16,8 @@ enum {
     MAX_SAMPLES = RATE * 330,     // Setsuna の録音の上限（5分）より少し長く
     CHUNK = RATE * CHUNK_SECONDS, // 1回に渡す長さの上限
     SHORTEST = RATE * 5,          // 区切ったあとの長さの下限
+    MIN_PAUSE_CHUNK = RATE * 8,   // 息継ぎで先行処理を始める最小の長さ（文脈を保つ）
+    PAUSE_STEPS = 5,              // 息継ぎとみなす無音の長さ（0.5 秒）
     STEP = RATE / 10,             // 音量を測る幅（0.1 秒）
     MAX_PARTS = 128,              // 区切りの数の上限（5秒ずつでも66個）
 };
@@ -50,6 +52,18 @@ static float loudest(const float * pcm, size_t n, size_t width) {
     float top = 0;
     for (size_t i = 0; i < n; i += width) top = fmaxf(top, power(pcm + i, n - i < width ? n - i : width));
     return top;
+}
+
+// 十分な長さの声のあとに息継ぎ（0.5 秒の無音）が来たら、語尾の余白を残して先行処理の区切りを返す。
+static size_t pause_cut(const float * pcm, size_t n) {
+    if (n < MIN_PAUSE_CHUNK) return 0;
+    float top = loudest(pcm, n, RATE / 2);
+    if (top < SILENCE) return 0;
+    float thresh = fmaxf(SILENCE, top / 100.0f);
+    for (size_t i = 0; i < PAUSE_STEPS; i++) {
+        if (power(pcm + n - (i + 1) * STEP, STEP) >= thresh) return 0;
+    }
+    return n - (PAUSE_STEPS - 2) * STEP;
 }
 
 // 文字にできた区間。声に比べて小さすぎる区間は、全部聞き終えてから落とす（あとから大きな声が来ることがある）。
@@ -121,16 +135,18 @@ int main(int argc, char ** argv) {
         params.vocabulary   = (const char * const *) (argv + 2);
         params.n_vocabulary = argc - 2;
     }
-    // 話している間に届いた分から文字にしていく。次の区切りが決まるだけ届けば、続きを待たない
+    // 話している間に届いた分から文字にしていく。息継ぎか次の区切りが決まるだけ届けば、続きを待たない
     size_t n = 0, at = 0;
     for (int more = 1; more || at < n;) {
+        size_t len = 0;
         while (more && n - at < CHUNK + SHORTEST) {
             size_t want = MAX_SAMPLES - n < STEP ? MAX_SAMPLES - n : STEP;
             size_t got = fread(pcm + n, sizeof(float), want, stdin);
             n += got;
             more = got == want && n < MAX_SAMPLES;
+            if ((len = pause_cut(pcm + at, n - at)) > 0) break;
         }
-        size_t len = next_chunk(pcm + at, n - at);
+        if (len == 0) len = next_chunk(pcm + at, n - at);
         if (len > 0) run(session, &params, pcm + at, len);
         at += len;
     }
