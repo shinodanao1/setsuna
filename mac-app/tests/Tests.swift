@@ -30,6 +30,8 @@ func testApplyFixes() {
                        "オルカの指揮": "Orca の指揮役"])
     check(fixer.apply(to: "コーデックスに聞く"), "Codexに聞く")
     check(fixer.apply(to: "クロード コードで直す"), "Claude Codeで直す")
+    check(fixer.apply(to: "クロード  コードで直す"), "Claude Codeで直す") // 複数空白
+    check(Fixer(["バーセル": "Vercel"]).apply(to: "ハ\u{3099}ーセル"), "Vercel") // NFD 入力も NFC で一致
     check(fixer.apply(to: "オルカを開く。オルカンを買う"), "Orcaを開く。オルカンを買う")
     check(fixer.apply(to: "GIT と digit"), "Gitとdigit")
     check(fixer.apply(to: "オルカの指揮とオルカ"), "Orca の指揮役とOrca")
@@ -239,6 +241,8 @@ func testHistory() throws {
     history.prune(now: now)
     check(names().contains(old + ".json") || names().contains(old + ".flac"), false)
     check(names().contains(recent + ".json") && names().contains(name + ".json"), true)
+    let epoch = try history.save(entry(Date(timeIntervalSince1970: 0)), audio: wave)
+    check(epoch.hasPrefix("19700101-000000-"), true)
     history.clear()
     check(names(), others.sorted())
 
@@ -297,6 +301,7 @@ func testCandidates() {
     check(pairs("コーデックス", String(repeating: "x", count: 21)), [])
     for bad in ["a=b", "a＝b", "a、b", "a,b", "a，b", "a\nb", "#tag"] { check(pairs("コーデックス", bad), []) }
     check(pairs("バーセルとバーセル", "VercelとVercel"), ["バーセル>Vercel"]) // 同じ聞こえ方は1つ
+    check(pairs("クロードコードとクロード コード", "Claude CodeとClaude Code"), ["クロードコード>Claude Code"]) // fixKey での重複排除
     check(["コー", "えーぴー", "オルカ", "械"].map { Candidate(heard: $0, written: "x").weak }, [true, true, false, true])
 }
 
@@ -410,6 +415,8 @@ func testLearnedFixes() throws {
     let path = root.appendingPathComponent("words.txt").path
     func text() -> String { (try? String(contentsOfFile: path, encoding: .utf8)) ?? "" }
     let pair = [Candidate(heard: "バーセル", written: "Vercel")]
+    check(addFixes([], toFile: path), true)
+    check(files.fileExists(atPath: path), false)
     check(addFixes(pair, toFile: path), true)
     check(text(), initialWords + "バーセル = Vercel\n")
     for (start, expected) in [("# 覚え書き\nCodex", "# 覚え書き\nCodex\nバーセル = Vercel\n"), ("Codex\r\n", "Codex\r\nバーセル = Vercel\n"), ("", "バーセル = Vercel\n")] {

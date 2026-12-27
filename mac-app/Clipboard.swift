@@ -33,7 +33,8 @@ final class ClipboardKeeper {
             }
             if !copied.isEmpty { result.append(copied) }
         }
-        return result.isEmpty && !items.isEmpty ? nil : result // 何も読めなかったものを、空で上書きしない
+        let hasContent = !items.isEmpty || !(board.types?.isEmpty ?? true)
+        return result.isEmpty && hasContent ? nil : result // 何も読めなかったものを、空で上書きしない
     }
 
     /// 別の文をコピーする前に呼ぶ。待っている戻しが、その文を貼る前に割り込まないように。
