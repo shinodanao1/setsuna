@@ -69,7 +69,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, AVAudioRecorde
         let menu = NSMenu()
         menu.delegate = self // 中身は開くたびに menuNeedsUpdate で作る
         item.menu = menu
-        settings.register(defaults: ["autoPaste": true, "sound": true, "liveText": true, "dropFillers": true, "history": false])
+        settings.register(defaults: ["autoPaste": true, "sound": true, "liveText": true, "dropFillers": true, "chatStyle": false, "history": false])
         let history = history
         let prune: @Sendable () -> Void = { [historyQueue] in historyQueue.async { history.prune() } }
         prune() // オフにしたあとの分も、30日で消す。動かし続けていても消えるよう、6時間ごとにも見る
@@ -449,14 +449,15 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, AVAudioRecorde
             switch outcome {
             case .text(let text, let raw, let source, let partial):
                 updateFailed(.newText)
-                lastText = text
+                let output = settings.bool(forKey: "chatStyle") && isChatApp(target?.bundleIdentifier) ? styleForChat(text) : text
+                lastText = output
                 let fallback = source != "builtin" ? ""
                     : verifiedContents() == nil ? "アプリの中身が変わっています。入れ直してください"
                     : "予備の Mac 標準の認識を使いました"
-                let copied = deliver(text, note: partial ? "（聞き取れない所あり）" : "", detail: fallback, to: target)
+                let copied = deliver(output, note: partial ? "（聞き取れない所あり）" : "", detail: fallback, to: target)
                 if copied, byKey, settings.bool(forKey: "history"), !secureSeen, !IsSecureEventInputEnabled() {
                     let entry = History.Entry(date: Date(), seconds: (length * 10).rounded() / 10, engine: source,
-                                              partial: partial, raw: raw, text: text, live: liveWords)
+                                              partial: partial, raw: raw, text: output, live: liveWords)
                     kept = true
                     remember(entry, audio: url)
                 }
@@ -665,6 +666,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, AVAudioRecorde
         addSwitch("音で知らせる", "sound", on: settings.bool(forKey: "sound"))
         addSwitch("話しながら文字を出す", "liveText", on: settings.bool(forKey: "liveText"))
         addSwitch("「えっと」などを消す", "dropFillers", on: settings.bool(forKey: "dropFillers"))
+        addSwitch("チャットでは「。」を「！」「？」にする", "chatStyle", on: settings.bool(forKey: "chatStyle"))
         let keys = NSMenu()
         for (index, key) in talkKeys.enumerated() {
             add(key.name, #selector(chooseKey), on: index == talkKey, to: keys).tag = index
