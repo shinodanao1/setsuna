@@ -52,6 +52,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, AVAudioRecorde
     private var chatStyleMode: ChatStyleMode {
         settings.string(forKey: "chatStyleMode").flatMap(ChatStyleMode.init(rawValue:)) ?? .off
     }
+    private var autoSendMode: AutoSendMode {
+        settings.string(forKey: "autoSendMode").flatMap(AutoSendMode.init(rawValue:)) ?? .off
+    }
     private var item: NSStatusItem!
     private let hud = HUD()
     private var ticker: Timer?   // 録音中の表示を動かす
@@ -76,7 +79,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, AVAudioRecorde
             settings.set(ChatStyleMode.chatOnly.rawValue, forKey: "chatStyleMode")
         }
         settings.register(defaults: ["autoPaste": true, "sound": true, "liveText": true, "dropFillers": true,
-                                     "chatStyleMode": ChatStyleMode.off.rawValue, "history": false])
+                                     "chatStyleMode": ChatStyleMode.off.rawValue,
+                                     "autoSendMode": AutoSendMode.off.rawValue, "history": false])
         let history = history
         let prune: @Sendable () -> Void = { [historyQueue] in historyQueue.async { history.prune() } }
         prune() // オフにしたあとの分も、30日で消す。動かし続けていても消えるよう、6時間ごとにも見る
@@ -562,6 +566,16 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, AVAudioRecorde
         let count = NSPasteboard.general.changeCount // 貼る前の値を目印にする
         if pastable(), paste() {
             if let before { clipboard.restore(before, count: count) }
+            if let target, shouldAutoSend(mode: autoSendMode, bundleID: target.bundleIdentifier) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+                    MainActor.assumeIsolated {
+                        guard let self, NSWorkspace.shared.frontmostApplication == target,
+                              shouldAutoSend(mode: self.autoSendMode, bundleID: target.bundleIdentifier),
+                              !IsSecureEventInputEnabled() else { return }
+                        self.sendReturn(command: self.autoSendMode == .aiCommandEnter)
+                    }
+                }
+            }
             if note.isEmpty, detail.isEmpty { // うまくいったときは印だけ
                 play("Glass")
                 hud.show(.done, seconds: 0.9)
@@ -623,6 +637,18 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, AVAudioRecorde
         return true
     }
 
+    /// Return（または ⌘+Return）を1回押す。
+    private func sendReturn(command: Bool) {
+        let keys = [true, false].compactMap {
+            CGEvent(keyboardEventSource: nil, virtualKey: 36, keyDown: $0)
+        }
+        guard keys.count == 2 else { return }
+        for key in keys {
+            if command { key.flags = .maskCommand }
+            key.post(tap: .cghidEventTap)
+        }
+    }
+
     /// ⌘V を送る許可があるか。macOS 27.3 からは、アプリごとにも許可できる。
     /// into を省くと、どれか1つのアプリにでも許可があれば true。
     private func canPaste(into bundle: String? = nil) -> Bool {
@@ -678,6 +704,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, AVAudioRecorde
             add(mode.label, #selector(chooseChatStyleMode), on: mode == chatStyleMode, to: chatModes).representedObject = mode.rawValue
         }
         add("句点を「！」「？」にする", nil, to: menu).submenu = chatModes
+        let autoSendModes = NSMenu()
+        for mode in AutoSendMode.allCases {
+            add(mode.label, #selector(chooseAutoSendMode), on: mode == autoSendMode, to: autoSendModes).representedObject = mode.rawValue
+        }
+        add("自動で送信する", nil, to: menu).submenu = autoSendModes
         let keys = NSMenu()
         for (index, key) in talkKeys.enumerated() {
             add(key.name, #selector(chooseKey), on: index == talkKey, to: keys).tag = index
@@ -735,6 +766,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, AVAudioRecorde
     @objc private func chooseChatStyleMode(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, ChatStyleMode(rawValue: raw) != nil else { return }
         settings.set(raw, forKey: "chatStyleMode")
+    }
+
+    @objc private func chooseAutoSendMode(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, AutoSendMode(rawValue: raw) != nil else { return }
+        settings.set(raw, forKey: "autoSendMode")
     }
 
     @objc private func chooseKey(_ sender: NSMenuItem) {

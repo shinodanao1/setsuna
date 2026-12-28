@@ -287,3 +287,37 @@ func styleForChat(_ text: String) -> String {
     result += segment
     return result
 }
+
+/// 貼り付け後の自動送信モード。
+enum AutoSendMode: String, CaseIterable {
+    case off
+    case aiEnter
+    case aiCommandEnter
+
+    var label: String {
+        switch self {
+        case .off: "オフ"
+        case .aiEnter: "AI チャットのみ（Enter）"
+        case .aiCommandEnter: "AI チャットのみ（⌘+Enter）"
+        }
+    }
+}
+
+/// 自動送信の対象とする AI チャットアプリの Bundle ID（ターミナル・エディタ・Slack・ブラウザ・Notion は含めない）。
+let aiChatAppBundleIDs: Set<String> = [
+    "com.stablyai.orca",
+    "com.anthropic.claudefordesktop",
+    "com.openai.chat",
+]
+
+func isAIChatApp(_ bundleID: String?) -> Bool {
+    guard let id = bundleID else { return false }
+    return aiChatAppBundleIDs.contains(id) || id.lowercased().contains("orca")
+}
+
+func shouldAutoSend(mode: AutoSendMode, bundleID: String?) -> Bool {
+    switch mode {
+    case .off: return false
+    case .aiEnter, .aiCommandEnter: return isAIChatApp(bundleID)
+    }
+}
