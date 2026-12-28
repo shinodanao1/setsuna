@@ -608,10 +608,10 @@ func testStyleForChat() {
 }
 
 func testAutoSend() {
-    for id in ["com.stablyai.orca", "com.example.OrcaDev", "com.anthropic.claudefordesktop", "com.openai.chat"] {
+    for id in ["com.stablyai.orca", "com.anthropic.claudefordesktop", "com.openai.chat"] {
         check(isAIChatApp(id), true)
     }
-    for id in ["com.apple.Terminal", "com.todesktop.230313mzl4w4u92", "com.microsoft.VSCode",
+    for id in ["com.example.OrcaDev", "org.example.orca-editor", "com.apple.Terminal", "com.todesktop.230313mzl4w4u92", "com.microsoft.VSCode",
                "com.tinyspeck.slackmacgap", "com.google.Chrome", "notion.id", nil] {
         check(isAIChatApp(id), false)
     }
@@ -622,10 +622,11 @@ func testAutoSend() {
     }
     // .aiEnter / .aiCommandEnter: AI チャットアプリのみ true
     for mode in [AutoSendMode.aiEnter, .aiCommandEnter] {
-        for id in ["com.stablyai.orca", "com.example.OrcaDev", "com.anthropic.claudefordesktop", "com.openai.chat"] {
+        for id in ["com.stablyai.orca", "com.anthropic.claudefordesktop", "com.openai.chat"] {
             check(shouldAutoSend(mode: mode, bundleID: id), true)
+            check(shouldAutoSend(mode: mode, bundleID: id, partial: true), false)
         }
-        for id in ["com.apple.Terminal", "com.todesktop.230313mzl4w4u92", "com.microsoft.VSCode",
+        for id in ["com.example.OrcaDev", "org.example.orca-editor", "com.apple.Terminal", "com.todesktop.230313mzl4w4u92", "com.microsoft.VSCode",
                    "com.tinyspeck.slackmacgap", "com.google.Chrome", "notion.id", nil] {
             check(shouldAutoSend(mode: mode, bundleID: id), false)
         }
