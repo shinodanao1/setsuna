@@ -200,6 +200,21 @@ func withoutFillers(_ text: String) -> String {
     return result.contains { $0.isLetter || $0.isNumber } ? result : text
 }
 
+/// 句点変換の適用範囲。
+enum ChatStyleMode: String, CaseIterable {
+    case off
+    case chatOnly
+    case exceptAI
+
+    var label: String {
+        switch self {
+        case .off: "オフ"
+        case .chatOnly: "チャットアプリのみ"
+        case .exceptAI: "AI・開発アプリ以外すべて"
+        }
+    }
+}
+
 /// チャットアプリとして扱う Bundle ID。
 let chatAppBundleIDs: Set<String> = [
     "com.tinyspeck.slackmacgap",
@@ -207,11 +222,44 @@ let chatAppBundleIDs: Set<String> = [
     "com.microsoft.teams",
     "jp.naver.line.mac",
     "com.hnc.Discord",
+    "com.worksmobile.lineworks",
+    "jp.co.worksmobile.lineworks",
+    "com.chatwork.desktop",
+]
+
+/// AI・開発アプリとして扱う Bundle ID（exceptAI モードで句点変換を除外する対象）。
+let aiOrDevAppBundleIDs: Set<String> = [
+    "com.stablyai.orca",
+    "com.anthropic.claudefordesktop",
+    "com.openai.chat",
+    "com.todesktop.230313mzl4w4u92",
+    "com.microsoft.VSCode",
+    "com.apple.Terminal",
+    "com.googlecode.iterm2",
+    "com.mitchellh.ghostty",
+    "dev.warp.Warp-Stable",
+    "com.apple.dt.Xcode",
+    "notion.id",
 ]
 
 func isChatApp(_ bundleID: String?) -> Bool {
     guard let bundleID else { return false }
     return chatAppBundleIDs.contains(bundleID)
+}
+
+func isAIOrDevApp(_ bundleID: String?) -> Bool {
+    guard let bundleID else { return false }
+    return aiOrDevAppBundleIDs.contains(bundleID) || bundleID.lowercased().contains("orca")
+}
+
+func shouldStyleForChat(mode: ChatStyleMode, bundleID: String?) -> Bool {
+    switch mode {
+    case .off: return false
+    case .chatOnly: return isChatApp(bundleID)
+    case .exceptAI:
+        guard let id = bundleID else { return false }
+        return !isAIOrDevApp(id)
+    }
 }
 
 private let questionEndings = [
