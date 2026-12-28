@@ -465,7 +465,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, AVAudioRecorde
                 let fallback = source != "builtin" ? ""
                     : verifiedContents() == nil ? "アプリの中身が変わっています。入れ直してください"
                     : "予備の Mac 標準の認識を使いました"
-                let copied = deliver(output, note: partial ? "（聞き取れない所あり）" : "", detail: fallback, to: target)
+                let copied = deliver(output, partial: partial, detail: fallback, to: target)
                 if copied, byKey, settings.bool(forKey: "history"), !secureSeen, !IsSecureEventInputEnabled() {
                     let entry = History.Entry(date: Date(), seconds: (length * 10).rounded() / 10, engine: source,
                                               partial: partial, raw: raw, text: output, live: liveWords)
@@ -552,7 +552,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, AVAudioRecorde
     /// 文字にしている間に別のアプリへ移っていたら、違う所に入らないよう貼らない。
     /// パスワードの入力中と、話している間に一度でもパスワードの入力中だった回も貼らない（同じアプリのふつうの欄へ移っていることがある）。
     /// 仕上がった文は画面に出さない（メニューから見直せる）。画面に出るのは、話している間の途中の文字だけ。
-    private func deliver(_ text: String, note: String, detail: String, to target: NSRunningApplication?) -> Bool {
+    private func deliver(_ text: String, partial: Bool, detail: String, to target: NSRunningApplication?) -> Bool {
+        let note = partial ? "（聞き取れない所あり）" : ""
         func pastable() -> Bool {
             settings.bool(forKey: "autoPaste") && target != nil && NSWorkspace.shared.frontmostApplication == target
                 && !secureSeen && !IsSecureEventInputEnabled() && canPaste(into: target?.bundleIdentifier)
@@ -566,13 +567,14 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, AVAudioRecorde
         let count = NSPasteboard.general.changeCount // 貼る前の値を目印にする
         if pastable(), paste() {
             if let before { clipboard.restore(before, count: count) }
-            if let target, shouldAutoSend(mode: autoSendMode, bundleID: target.bundleIdentifier) {
+            let number = turn, mode = autoSendMode
+            if let target, shouldAutoSend(mode: mode, bundleID: target.bundleIdentifier, partial: partial) {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
                     MainActor.assumeIsolated {
-                        guard let self, NSWorkspace.shared.frontmostApplication == target,
-                              shouldAutoSend(mode: self.autoSendMode, bundleID: target.bundleIdentifier),
-                              !IsSecureEventInputEnabled() else { return }
-                        self.sendReturn(command: self.autoSendMode == .aiCommandEnter)
+                        // 待っている間に別の録音やコピーが始まったら送らない。
+                        guard let self, self.turn == number, self.autoSendMode == mode,
+                              NSPasteboard.general.changeCount == count, pastable() else { return }
+                        self.sendReturn(command: mode == .aiCommandEnter)
                     }
                 }
             }
@@ -640,11 +642,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, AVAudioRecorde
     /// Return（または ⌘+Return）を1回押す。
     private func sendReturn(command: Bool) {
         let keys = [true, false].compactMap {
-            CGEvent(keyboardEventSource: nil, virtualKey: 36, keyDown: $0)
+            CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_Return), keyDown: $0)
         }
         guard keys.count == 2 else { return }
         for key in keys {
-            if command { key.flags = .maskCommand }
+            key.flags = command ? .maskCommand : []
             key.post(tap: .cghidEventTap)
         }
     }

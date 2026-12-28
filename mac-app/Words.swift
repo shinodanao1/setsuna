@@ -312,10 +312,11 @@ let aiChatAppBundleIDs: Set<String> = [
 
 func isAIChatApp(_ bundleID: String?) -> Bool {
     guard let id = bundleID else { return false }
-    return aiChatAppBundleIDs.contains(id) || id.lowercased().contains("orca")
+    return aiChatAppBundleIDs.contains(id)
 }
 
-func shouldAutoSend(mode: AutoSendMode, bundleID: String?) -> Bool {
+func shouldAutoSend(mode: AutoSendMode, bundleID: String?, partial: Bool = false) -> Bool {
+    guard !partial else { return false } // 聞き取れなかった箇所があれば、貼り付けて確認を待つ
     switch mode {
     case .off: return false
     case .aiEnter, .aiCommandEnter: return isAIChatApp(bundleID)
