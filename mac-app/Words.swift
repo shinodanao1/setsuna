@@ -94,8 +94,9 @@ func isHiForHai(_ engine: String, builtin: String) -> Bool {
 // 「えっと」などの言いよどみ。意味を変えないよう、消すのは次の物だけ（「まあ」「なんか」「その」は残す）。
 // どこにあっても消す: えっと・えーと・えーっと・あのー・んー（んー は、文の頭か区切りの直後だけ）。
 //   ただし「へえっと」「げえっと」「おえーと」のような声の擬態と、「あのーと言った」のような「あのー」に「と」が続くもの、
-//   「えっと思った」のような引用の「と」、「えっとね」「えっとですね」、「」で囲んだ物、「ねえーと」「考えーと」のような語の続き、
+//   「えっと思った」のような引用の「と」、「」で囲んだ物、「ねえーと」「考えーと」のような語の続き、
 //   「えーとりあえず」のように「と」が次の語の頭のものは残す（迷う形は、消さずに残す）。
+//   「えっとね」「えっとですね」は直後が句読点・空白・文末のときだけ消す。
 // 前が文の頭か句読点で、直後も句読点のときだけ消す: えー・ええと・あの・あのう・えと・うーん（うーん は、文の終わりでも消す。「うん」「ううん」は返事なので残す）。
 private let fillers: NSRegularExpression = {
     let long = "[ーぉ〜～]"
@@ -104,6 +105,7 @@ private let fillers: NSRegularExpression = {
         + "|りあえず|にかく|もかく|にも|ても|ころ|きどき|もだち|くに|くべつ|っ|んで|うとう|うぜん|ちゅう|どい|どけ|まっ|まら|おり|りに)" // とりあえず・とにかく・とても など
     let unquoted = "(?!\(long)*[」』])"
     let patterns = [
+        "(?<![ねえへうげめべぶぐおこひ])え[えー〜～]*っと(?:です)?ね(?=[、，,。．.！？!?\\s]|$)",
         "(?:(?<![ねえへうげめべぶぐおこひ])え[えー〜～]*っと|(?<![ねえへうげめべぶぐおこひふい一-鿿々])え[えー〜～]*[ー〜～]と)(?:\(long)+|\(quoted))\(unquoted)",
         "あのう*[ー〜～]++(?![ 　]*(?:ね|です|って|と))\(unquoted)",
         "\(atStart)んー++(?:っ?と\(quoted)|(?![っとん]))\(unquoted)",
@@ -196,4 +198,44 @@ func withoutFillers(_ text: String) -> String {
     result += text[at...]
     result = result.trimmingCharacters(in: .whitespaces)
     return result.contains { $0.isLetter || $0.isNumber } ? result : text
+}
+
+/// チャットアプリとして扱う Bundle ID。
+let chatAppBundleIDs: Set<String> = [
+    "com.tinyspeck.slackmacgap",
+    "com.microsoft.teams2",
+    "com.microsoft.teams",
+    "jp.naver.line.mac",
+    "com.hnc.Discord",
+]
+
+func isChatApp(_ bundleID: String?) -> Bool {
+    guard let bundleID else { return false }
+    return chatAppBundleIDs.contains(bundleID)
+}
+
+private let questionEndings = [
+    "でしょうかね", "でしょうか", "ですかね", "ますかね", "ませんか", "ましたか", "でしたか",
+    "ですか", "ますか", "ないか", "いいか", "あるか", "いるか", "のかね", "のか",
+    "だっけ", "っけ", "かなあ", "かなぁ", "かな", "かしら", "なの", "どうですか", "どうかな",
+]
+
+/// チャット向けに「。」を「？」または「！」へ変換する。すでに「？」「！」の部分はそのまま残す。
+func styleForChat(_ text: String) -> String {
+    guard text.contains("。") else { return text }
+    var result = ""
+    var segment = ""
+    for ch in text {
+        if ch == "。" {
+            let trimmed = segment.trimmingCharacters(in: .whitespaces)
+            let isQuestion = questionEndings.contains { trimmed.hasSuffix($0) }
+            result += segment
+            result.append(isQuestion ? "？" : "！")
+            segment = ""
+        } else {
+            segment.append(ch)
+        }
+    }
+    result += segment
+    return result
 }

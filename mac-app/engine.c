@@ -56,10 +56,11 @@ static float loudest(const float * pcm, size_t n, size_t width) {
 
 // 十分な長さの声のあとに息継ぎ（0.5 秒の無音）が来たら、語尾の余白を残して先行処理の区切りを返す。
 static size_t pause_cut(const float * pcm, size_t n) {
-    if (n < MIN_PAUSE_CHUNK) return 0;
+    if (n < MIN_PAUSE_CHUNK || n > CHUNK) return 0;
     float top = loudest(pcm, n, RATE / 2);
     if (top < SILENCE) return 0;
-    float thresh = fmaxf(SILENCE, top / 100.0f);
+    float rel = fminf(top / 100.0f, SILENCE * 16.0f);
+    float thresh = fmaxf(SILENCE, rel);
     for (size_t i = 0; i < PAUSE_STEPS; i++) {
         if (power(pcm + n - (i + 1) * STEP, STEP) >= thresh) return 0;
     }

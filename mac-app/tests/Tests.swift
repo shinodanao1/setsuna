@@ -99,6 +99,9 @@ func testFillers() {
         ("それでえっと次の話です。", "それで次の話です。"),
         ("それで、えっと、驚くと思います。", "それで、驚くと思います。"),
         ("えっとお願いします", "お願いします"),
+        ("えっとね、明日やります", "明日やります"),
+        ("えっとですね、確認します", "確認します"),
+        ("えっとですね、それは", "それは"),
         // 消さない
         ("へえっと感心した", "へえっと感心した"),
         ("ひえっと飛び上がる", "ひえっと飛び上がる"),
@@ -114,7 +117,6 @@ func testFillers() {
         ("えっという間でした", "えっという間でした"),
         ("えっとなりました", "えっとなりました"),
         ("えっとした顔", "えっとした顔"),
-        ("えっとですね、それは", "えっとですね、それは"),
         ("ええと思う", "ええと思う"),
         ("えーと思うよ", "えーと思うよ"),
         ("あの人に聞きます", "あの人に聞きます"),
@@ -554,6 +556,26 @@ func testModels() throws {
     }
 }
 
+func testStyleForChat() {
+    let cases: [(String, String)] = [
+        ("了解しました。", "了解しました！"),
+        ("確認してもらえますか。", "確認してもらえますか？"),
+        ("了解しました。明日の会議は何時からですか。", "了解しました！明日の会議は何時からですか？"),
+        ("明日で大丈夫かと思います。", "明日で大丈夫かと思います！"),
+        ("本当ですか？了解！", "本当ですか？了解！"),
+        ("これどうかな。", "これどうかな？"),
+        ("問題ないか。", "問題ないか？"),
+        ("確認してみますね。", "確認してみますね！"),
+        ("今日は暖かい。", "今日は暖かい！"),
+        ("ぶどう。", "ぶどう！"),
+    ]
+    for (input, expected) in cases { check(styleForChat(input), expected) }
+    check(isChatApp("com.tinyspeck.slackmacgap"), true)
+    check(isChatApp("com.hnc.Discord"), true)
+    check(isChatApp("com.apple.TextEdit"), false)
+    check(isChatApp(nil), false)
+}
+
 @main
 struct Tests {
     @MainActor
@@ -569,6 +591,7 @@ struct Tests {
         testRules()
         try testLearnedFixes()
         try testModels()
+        testStyleForChat()
         testClipboard()
         print("\(checks) 件を調べて、失敗は \(failures) 件")
         exit(failures == 0 ? 0 : 1)
