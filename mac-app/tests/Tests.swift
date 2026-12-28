@@ -572,8 +572,39 @@ func testStyleForChat() {
     for (input, expected) in cases { check(styleForChat(input), expected) }
     check(isChatApp("com.tinyspeck.slackmacgap"), true)
     check(isChatApp("com.hnc.Discord"), true)
+    check(isChatApp("com.worksmobile.lineworks"), true)
+    check(isChatApp("jp.co.worksmobile.lineworks"), true)
+    check(isChatApp("com.chatwork.desktop"), true)
     check(isChatApp("com.apple.TextEdit"), false)
     check(isChatApp(nil), false)
+
+    check(isAIOrDevApp("com.stablyai.orca"), true)
+    check(isAIOrDevApp("com.example.OrcaDev"), true)
+    check(isAIOrDevApp("com.anthropic.claudefordesktop"), true)
+    check(isAIOrDevApp("com.microsoft.VSCode"), true)
+    check(isAIOrDevApp("com.apple.Terminal"), true)
+    check(isAIOrDevApp("notion.id"), true)
+    check(isAIOrDevApp("com.apple.Safari"), false)
+    check(isAIOrDevApp(nil), false)
+
+    // .off: 常に false
+    for id in ["com.tinyspeck.slackmacgap", "com.worksmobile.lineworks", "com.apple.Safari", "com.stablyai.orca", nil] {
+        check(shouldStyleForChat(mode: .off, bundleID: id), false)
+    }
+    // .chatOnly: チャットアプリのみ true
+    for id in ["com.tinyspeck.slackmacgap", "com.worksmobile.lineworks", "jp.co.worksmobile.lineworks", "com.chatwork.desktop"] {
+        check(shouldStyleForChat(mode: .chatOnly, bundleID: id), true)
+    }
+    for id in ["com.apple.Safari", "com.google.Chrome", "com.stablyai.orca", "com.anthropic.claudefordesktop", nil] {
+        check(shouldStyleForChat(mode: .chatOnly, bundleID: id), false)
+    }
+    // .exceptAI: AI・開発アプリと nil 以外は true
+    for id in ["com.tinyspeck.slackmacgap", "com.worksmobile.lineworks", "com.apple.Safari", "com.google.Chrome", "com.apple.TextEdit"] {
+        check(shouldStyleForChat(mode: .exceptAI, bundleID: id), true)
+    }
+    for id in ["com.stablyai.orca", "com.anthropic.claudefordesktop", "com.openai.chat", "com.microsoft.VSCode", "com.apple.Terminal", "notion.id", nil] {
+        check(shouldStyleForChat(mode: .exceptAI, bundleID: id), false)
+    }
 }
 
 @main

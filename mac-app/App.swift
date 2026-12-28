@@ -49,6 +49,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, AVAudioRecorde
         let saved = settings.integer(forKey: "talkKey")
         return talkKeys.indices.contains(saved) ? saved : 0
     }
+    private var chatStyleMode: ChatStyleMode {
+        settings.string(forKey: "chatStyleMode").flatMap(ChatStyleMode.init(rawValue:)) ?? .off
+    }
     private var item: NSStatusItem!
     private let hud = HUD()
     private var ticker: Timer?   // 録音中の表示を動かす
@@ -69,7 +72,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, AVAudioRecorde
         let menu = NSMenu()
         menu.delegate = self // 中身は開くたびに menuNeedsUpdate で作る
         item.menu = menu
-        settings.register(defaults: ["autoPaste": true, "sound": true, "liveText": true, "dropFillers": true, "chatStyle": false, "history": false])
+        if settings.object(forKey: "chatStyleMode") == nil, settings.bool(forKey: "chatStyle") {
+            settings.set(ChatStyleMode.chatOnly.rawValue, forKey: "chatStyleMode")
+        }
+        settings.register(defaults: ["autoPaste": true, "sound": true, "liveText": true, "dropFillers": true,
+                                     "chatStyleMode": ChatStyleMode.off.rawValue, "history": false])
         let history = history
         let prune: @Sendable () -> Void = { [historyQueue] in historyQueue.async { history.prune() } }
         prune() // オフにしたあとの分も、30日で消す。動かし続けていても消えるよう、6時間ごとにも見る
@@ -449,7 +456,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, AVAudioRecorde
             switch outcome {
             case .text(let text, let raw, let source, let partial):
                 updateFailed(.newText)
-                let output = settings.bool(forKey: "chatStyle") && isChatApp(target?.bundleIdentifier) ? styleForChat(text) : text
+                let output = shouldStyleForChat(mode: chatStyleMode, bundleID: target?.bundleIdentifier) ? styleForChat(text) : text
                 lastText = output
                 let fallback = source != "builtin" ? ""
                     : verifiedContents() == nil ? "アプリの中身が変わっています。入れ直してください"
@@ -666,7 +673,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, AVAudioRecorde
         addSwitch("音で知らせる", "sound", on: settings.bool(forKey: "sound"))
         addSwitch("話しながら文字を出す", "liveText", on: settings.bool(forKey: "liveText"))
         addSwitch("「えっと」などを消す", "dropFillers", on: settings.bool(forKey: "dropFillers"))
-        addSwitch("チャットでは「。」を「！」「？」にする", "chatStyle", on: settings.bool(forKey: "chatStyle"))
+        let chatModes = NSMenu()
+        for mode in ChatStyleMode.allCases {
+            add(mode.label, #selector(chooseChatStyleMode), on: mode == chatStyleMode, to: chatModes).representedObject = mode.rawValue
+        }
+        add("句点を「！」「？」にする", nil, to: menu).submenu = chatModes
         let keys = NSMenu()
         for (index, key) in talkKeys.enumerated() {
             add(key.name, #selector(chooseKey), on: index == talkKey, to: keys).tag = index
@@ -719,6 +730,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, AVAudioRecorde
             """) { return }
         settings.set(on, forKey: key)
         if key == "liveText", !on { stopLiveText() }
+    }
+
+    @objc private func chooseChatStyleMode(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, ChatStyleMode(rawValue: raw) != nil else { return }
+        settings.set(raw, forKey: "chatStyleMode")
     }
 
     @objc private func chooseKey(_ sender: NSMenuItem) {
